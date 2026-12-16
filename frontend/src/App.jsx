@@ -221,12 +221,19 @@ export default function App() {
     loadData(currentUser, true);
   }, [currentUser]);
 
+  useEffect(() => {
+    const clearExpiredSession = () => applySession(null);
+    window.addEventListener('pizzeria:unauthorized', clearExpiredSession);
+    return () => window.removeEventListener('pizzeria:unauthorized', clearExpiredSession);
+  }, []);
+
   // Guarda o limpia la sesión y restringe pestañas al cambiar de rol.
   const applySession = (user) => {
     setCurrentUser(user);
     if (user) {
       localStorage.setItem('pizzeria_user', JSON.stringify(user));
     } else {
+      localStorage.removeItem('pizzeria_token');
       localStorage.removeItem('pizzeria_user');
     }
     if (user?.rol !== 'ADMIN' && ADMIN_TABS.has(tab)) {
@@ -250,11 +257,12 @@ export default function App() {
   const handleRegisterCliente = async (e) => {
     e.preventDefault();
     try {
-      const created = await api.createUsuario({ ...registerForm, rol: 'CLIENTE' });
-      applySession(created);
+      await api.createUsuario({ ...registerForm, rol: 'CLIENTE' });
+      const session = await api.login({ email: registerForm.email, password: registerForm.password });
+      applySession(session.usuario);
       setShowAuthModal(false);
       setRegisterForm({ nombre: '', email: '', telefono: '', direccion: '', password: '' });
-      notify('success', `Cuenta creada. ¡Bienvenido, ${created.nombre}!`);
+      notify('success', `Cuenta creada. ¡Bienvenido, ${session.usuario.nombre}!`);
     } catch (err) {
       notify('error', err.message);
     }

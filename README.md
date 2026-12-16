@@ -116,16 +116,24 @@ pizzeria-microservices/
 
 ## Cómo ejecutar
 
-1. Crear un archivo `.env` en la raíz del proyecto con las variables de entorno de base de datos
+1. Copiar `.env.example` como `.env` en la raíz y reemplazar `POSTGRES_PASSWORD` y `JWT_SECRET` por valores locales fuertes. `JWT_SECRET` debe tener al menos 32 bytes. No subir `.env` al repositorio.
 2. Con **Docker Desktop** abierto, levantar todo el sistema:
    ```bash
-   docker compose up --build
+   docker compose up -d --build
    ```
 3. Abrir los accesos principales en el navegador:
    - Aplicación web: `http://localhost:3000`
    - API Gateway: `http://localhost:8080`
    - Panel de Eureka: `http://localhost:8761`
-   - Circuit Breakers: `http://localhost:8083/actuator/circuitbreakers`
+   - Circuit Breakers (solo red interna): `http://order-service:8083/actuator/circuitbreakers`
+
+### Cuentas de demostración
+
+Las semillas de desarrollo crean `admin@bellanapoli.com` (`admin123`) y clientes de demostración (`cliente123`). Al iniciar `user-service`, cualquier contraseña de usuario que todavía esté en texto plano se convierte idempotentemente a BCrypt; los usuarios y demás datos se conservan. Estas credenciales son exclusivamente para demostración local y deben cambiarse antes de cualquier despliegue accesible desde una red compartida.
+
+### Puertos publicados
+
+Solo se publican PostgreSQL (`5432`), Eureka (`8761`), Gateway (`8080`) y frontend (`3000`). `user-service`, `menu-service` y `order-service` solo son accesibles dentro de la red Docker; las solicitudes externas pasan por Gateway.
 
 > **Requisitos:** Docker Desktop con Docker Compose habilitado.
 

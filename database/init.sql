@@ -74,22 +74,32 @@ INSERT INTO pizzas (nombre, descripcion, tamano, precio, disponible, imagen_url)
 ('Pollo con Champiñones', 'Pechuga desmechada a la crema, champiñones frescos salteados y finas hierbas.', 'FAMILIAR', 48000.00, TRUE, 'https://images.unsplash.com/photo-1593560708920-61dd98c46a4e?w=600')
 ON CONFLICT (nombre) DO NOTHING;
 
--- Datos iniciales de ingredientes por pizza.
-INSERT INTO ingredientes (nombre, es_extra, costo_adicional, disponible, pizza_id) VALUES
-('Mozzarella Fresca', FALSE, 0.00, TRUE, 1),
-('Albahaca Orgánica', FALSE, 0.00, TRUE, 1),
-('Borde de Queso', TRUE, 6000.00, TRUE, 1),
-('Pepperoni Curado', FALSE, 0.00, TRUE, 2),
-('Jalapeños Encurtidos', TRUE, 4000.00, TRUE, 2),
-('Piña Caramelizada', FALSE, 0.00, TRUE, 3),
-('Jamón Ahumado', FALSE, 0.00, TRUE, 3),
-('Queso Gorgonzola', FALSE, 0.00, TRUE, 4),
-('Champiñones Frescos', FALSE, 0.00, TRUE, 5),
-('Extra Pollo Desmechado', TRUE, 7000.00, TRUE, 5);
+-- Inserts idempotentes vinculados al nombre de pizza, sin asumir IDs.
+INSERT INTO ingredientes (nombre, es_extra, costo_adicional, disponible, pizza_id)
+SELECT seed.nombre, seed.es_extra, seed.costo, TRUE, p.id
+FROM (VALUES
+ ('Mozzarella Fresca', FALSE, 0.00, 'Margarita Clásica'),
+ ('Albahaca Orgánica', FALSE, 0.00, 'Margarita Clásica'),
+ ('Borde de Queso', TRUE, 6000.00, 'Margarita Clásica'),
+ ('Pepperoni Curado', FALSE, 0.00, 'Pepperoni Suprema'),
+ ('Jalapeños Encurtidos', TRUE, 4000.00, 'Pepperoni Suprema'),
+ ('Piña Caramelizada', FALSE, 0.00, 'Hawaiana Tropical'),
+ ('Jamón Ahumado', FALSE, 0.00, 'Hawaiana Tropical'),
+ ('Queso Gorgonzola', FALSE, 0.00, 'Cuatro Quesos'),
+ ('Champiñones Frescos', FALSE, 0.00, 'Pollo con Champiñones'),
+ ('Extra Pollo Desmechado', TRUE, 7000.00, 'Pollo con Champiñones')
+) AS seed(nombre, es_extra, costo, pizza_nombre)
+JOIN pizzas p ON p.nombre = seed.pizza_nombre
+WHERE NOT EXISTS (SELECT 1 FROM ingredientes i WHERE i.nombre = seed.nombre AND i.pizza_id = p.id);
 
 -- Datos iniciales de pedidos.
-INSERT INTO pedidos (usuario_id, pizza_id, cantidad, total, estado, direccion_entrega, notas) VALUES
-(2, 1, 2, 56000.00, 'ENTREGADO', 'Carrera 30 # 18-45, Tuluá', 'Sin cebolla, bien horneada'),
-(3, 2, 1, 38000.00, 'EN_HORNO', 'Avenida Cali # 12-20, Tuluá', 'Agregar sobres de picante'),
-(4, 4, 1, 42000.00, 'EN_CAMINO', 'Barrio Victoria Calle 32 # 20-15, Tuluá', 'Llamar al llegar'),
-(2, 5, 1, 48000.00, 'PENDIENTE', 'Carrera 30 # 18-45, Tuluá', 'Para compartir en familia');
+INSERT INTO pedidos (usuario_id, pizza_id, cantidad, total, estado, direccion_entrega, notas)
+SELECT u.id, p.id, seed.cantidad, seed.total, seed.estado, u.direccion, seed.notas
+FROM (VALUES
+ ('laura.martinez@correo.com','Margarita Clásica',2,56000.00,'ENTREGADO','Sin cebolla, bien horneada'),
+ ('carlos.gomez@correo.com','Pepperoni Suprema',1,38000.00,'EN_HORNO','Agregar sobres de picante'),
+ ('sofia.rodriguez@correo.com','Cuatro Quesos',1,42000.00,'EN_CAMINO','Llamar al llegar'),
+ ('laura.martinez@correo.com','Pollo con Champiñones',1,48000.00,'PENDIENTE','Para compartir en familia')
+) AS seed(email,pizza_nombre,cantidad,total,estado,notas)
+JOIN usuarios u ON u.email=seed.email JOIN pizzas p ON p.nombre=seed.pizza_nombre
+WHERE NOT EXISTS (SELECT 1 FROM pedidos o WHERE o.usuario_id=u.id AND o.pizza_id=p.id AND o.notas=seed.notas);

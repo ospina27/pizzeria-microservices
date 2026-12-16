@@ -135,7 +135,7 @@ erDiagram
 
 ### Dificultades
 - **Orden de arranque en contenedores:** Garantizar que los microservicios no fallen al iniciar antes de que PostgreSQL y Eureka estén listos requirió configurar `healthcheck` con `depends_on: condition: service_healthy` en `docker-compose.yml`.
-- **Sincronización de entidades JPA entre microservicios:** Mantener integridad referencial real en PostgreSQL mientras `order-service` referencia usuarios y pizzas exigió modelar entidades de referencia de solo lectura (`UsuarioRef`, `PizzaRef`) y desactivar la mutación automática del esquema (`ddl-auto: none`) en dicho servicio.
+- **Persistencia compartida:** Por requisito académico, los servicios usan una instancia y esquema PostgreSQL compartidos. Cada microservicio es responsable únicamente de sus tablas lógicas; `order-service` mantiene referencias JPA ligeras a usuarios y pizzas para conservar las claves foráneas. Hibernate usa `ddl-auto: validate` y `open-in-view: false`; el esquema existente no se modifica al iniciar los servicios. `database/init.sql` es la fuente de creación para instalaciones nuevas y sus semillas se enlazan por claves naturales, con protección ante duplicados.
 
 ### Aprendizajes
 - Comprensión práctica de cómo desacoplar un monolito en microservicios independientes comunicados a través de un **API Gateway** y registrados dinámicamente en **Eureka**.

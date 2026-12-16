@@ -2,11 +2,11 @@
 const API_BASE = '/api';
 
 async function request(path, options = {}) {
+  const token = localStorage.getItem('pizzeria_token');
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+    headers,
     ...options,
   });
 
@@ -14,6 +14,11 @@ async function request(path, options = {}) {
 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
+    if (res.status === 401) {
+      localStorage.removeItem('pizzeria_token');
+      localStorage.removeItem('pizzeria_user');
+      window.dispatchEvent(new Event('pizzeria:unauthorized'));
+    }
     throw new Error(data?.error || `Error HTTP ${res.status}`);
   }
   return data;
@@ -37,7 +42,11 @@ export const api = {
   createUsuario: (body) => request('/usuarios', { method: 'POST', body: JSON.stringify(body) }),
   updateUsuario: (id, body) => request(`/usuarios/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteUsuario: (id) => request(`/usuarios/${id}`, { method: 'DELETE' }),
-  login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  login: async (body) => {
+    const result = await request('/auth/login', { method: 'POST', body: JSON.stringify(body) });
+    if (result.token) localStorage.setItem('pizzeria_token', result.token);
+    return result;
+  },
 
   // Pedidos
   getPedidos: () => request('/pedidos'),

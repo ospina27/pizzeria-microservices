@@ -4,6 +4,7 @@ import com.pizzeria.user.dto.LoginRequestDTO;
 import com.pizzeria.user.dto.UsuarioRequestDTO;
 import com.pizzeria.user.dto.UsuarioResponseDTO;
 import com.pizzeria.user.service.UsuarioService;
+import com.pizzeria.user.config.JwtService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.core.Authentication;
 
 // API REST de usuarios y autenticación.
 @RestController
@@ -20,6 +22,7 @@ import java.util.Map;
 public class UsuarioController {
 
     private final UsuarioService usuarioService;
+    private final JwtService jwtService;
 
     @GetMapping("/usuarios")
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
@@ -41,8 +44,10 @@ public class UsuarioController {
     @PutMapping("/usuarios/{id}")
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or @usuarioService.esPropietario(#id, authentication.name)")
     public ResponseEntity<UsuarioResponseDTO> actualizar(@PathVariable Long id,
-                                                         @Valid @RequestBody UsuarioRequestDTO dto) {
-        return ResponseEntity.ok(usuarioService.actualizar(id, dto));
+                                                         @Valid @RequestBody UsuarioRequestDTO dto,
+                                                         Authentication authentication) {
+        return ResponseEntity.ok(usuarioService.actualizar(id, dto,
+                authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))));
     }
 
     @DeleteMapping("/usuarios/{id}")
@@ -55,6 +60,7 @@ public class UsuarioController {
     @PostMapping("/auth/login")
     public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody LoginRequestDTO request) {
         UsuarioResponseDTO usuario = usuarioService.login(request);
-        return ResponseEntity.ok(Map.of("mensaje", "Autenticación exitosa", "usuario", usuario));
+        return ResponseEntity.ok(Map.of("mensaje", "Autenticación exitosa", "usuario", usuario,
+                "token", jwtService.generar(usuario.getId(), usuario.getEmail(), usuario.getRol())));
     }
 }
