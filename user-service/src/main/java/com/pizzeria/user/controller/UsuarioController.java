@@ -22,11 +22,13 @@ public class UsuarioController {
     private final UsuarioService usuarioService;
 
     @GetMapping("/usuarios")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<UsuarioResponseDTO>> listar() {
         return ResponseEntity.ok(usuarioService.listarTodos());
     }
 
     @GetMapping("/usuarios/{id}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or @usuarioService.esPropietario(#id, authentication.name)")
     public ResponseEntity<UsuarioResponseDTO> obtenerPorId(@PathVariable Long id) {
         return ResponseEntity.ok(usuarioService.obtenerPorId(id));
     }
@@ -37,12 +39,14 @@ public class UsuarioController {
     }
 
     @PutMapping("/usuarios/{id}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or @usuarioService.esPropietario(#id, authentication.name)")
     public ResponseEntity<UsuarioResponseDTO> actualizar(@PathVariable Long id,
                                                          @Valid @RequestBody UsuarioRequestDTO dto) {
         return ResponseEntity.ok(usuarioService.actualizar(id, dto));
     }
 
     @DeleteMapping("/usuarios/{id}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         usuarioService.eliminar(id);
         return ResponseEntity.noContent().build();

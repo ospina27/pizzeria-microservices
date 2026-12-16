@@ -21,6 +21,10 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
 
+    public boolean esPropietario(Long id, String email) {
+        return usuarioRepository.findById(id).map(u -> u.getEmail().equalsIgnoreCase(email)).orElse(false);
+    }
+
     public List<UsuarioResponseDTO> listarTodos() {
         return usuarioRepository.findAll().stream().map(this::toDTO).toList();
     }
