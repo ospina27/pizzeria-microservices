@@ -56,7 +56,7 @@ public class PedidoService {
         pedido.setPizza(pizza);
         pedido.setCantidad(dto.getCantidad());
         pedido.setTotal(pizza.getPrecio().multiply(BigDecimal.valueOf(dto.getCantidad())));
-        pedido.setEstado(normalizarEstado(dto.getEstado()));
+        pedido.setEstado("PENDIENTE");
         pedido.setDireccionEntrega(dto.getDireccionEntrega());
         pedido.setNotas(dto.getNotas());
         pedido.setFechaPedido(LocalDateTime.now());
@@ -75,9 +75,6 @@ public class PedidoService {
         pedido.setPizza(pizza);
         pedido.setCantidad(dto.getCantidad());
         pedido.setTotal(pizza.getPrecio().multiply(BigDecimal.valueOf(dto.getCantidad())));
-        if (dto.getEstado() != null && !dto.getEstado().isBlank()) {
-            pedido.setEstado(normalizarEstado(dto.getEstado()));
-        }
         pedido.setDireccionEntrega(dto.getDireccionEntrega());
         pedido.setNotas(dto.getNotas());
         return toDTO(pedidoRepository.save(pedido));
@@ -87,7 +84,15 @@ public class PedidoService {
     public PedidoResponseDTO cambiarEstado(Long id, String nuevoEstado) {
         Pedido pedido = pedidoRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado con id: " + id));
-        pedido.setEstado(normalizarEstado(nuevoEstado));
+        String estado = normalizarEstado(nuevoEstado);
+        Set<String> siguientes = switch (pedido.getEstado()) {
+            case "PENDIENTE" -> Set.of("EN_HORNO", "CANCELADO");
+            case "EN_HORNO" -> Set.of("EN_CAMINO", "CANCELADO");
+            case "EN_CAMINO" -> Set.of("ENTREGADO");
+            default -> Set.of();
+        };
+        if (!siguientes.contains(estado)) throw new IllegalArgumentException("Transición de estado no permitida: " + pedido.getEstado() + " → " + estado);
+        pedido.setEstado(estado);
         return toDTO(pedidoRepository.save(pedido));
     }
 

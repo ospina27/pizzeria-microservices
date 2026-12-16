@@ -11,7 +11,7 @@ spring:
           globalcors:
             cors-configurations:
               '[/**]':
-                allowedOriginPatterns: "*"
+                allowedOrigins: ["${FRONTEND_ORIGIN:http://localhost:3000}"]
                 allowedMethods:
                   - GET
                   - POST
@@ -19,8 +19,8 @@ spring:
                   - PATCH
                   - DELETE
                   - OPTIONS
-                allowedHeaders: "*"
-                allowCredentials: true
+                allowedHeaders: ["Authorization", "Content-Type"]
+                allowCredentials: false
           routes:
             - id: user-service
               uri: lb://user-service
