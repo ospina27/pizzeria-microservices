@@ -114,6 +114,11 @@ services:
         condition: service_healthy
       order-service:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
     networks:
       - pizzeria-net
 
@@ -123,7 +128,13 @@ services:
     ports:
       - "3000:80"
     depends_on:
-      - api-gateway
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ | grep -q '<div id=\"root\">' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - pizzeria-net
 

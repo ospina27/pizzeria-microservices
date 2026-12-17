@@ -15,6 +15,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.server.ResponseStatusException;
 
 // Lógica de negocio para pedidos y transiciones de estado.
 @Service
@@ -39,17 +42,20 @@ public class PedidoService {
     }
 
     @Transactional(readOnly = true)
-    public PedidoResponseDTO obtenerPorId(Long id) {
+    public PedidoResponseDTO obtenerPorId(Long id, Long requesterId, String role) {
         Pedido pedido = pedidoRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado con id: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido no encontrado"));
+        if (!"ADMIN".equals(role) && !pedido.getUsuario().getId().equals(requesterId))
+            throw new AccessDeniedException("No puede consultar pedidos de otro usuario");
         return toDTO(pedido);
     }
 
     // Crea un pedido validando cliente y pizza y calculando el total automáticamente.
-    @Transactional
-    public PedidoResponseDTO crear(PedidoRequestDTO dto) {
-        UsuarioRef usuario = externalServiceClient.validarYObtenerUsuario(dto.getUsuarioId());
-        PizzaRef pizza = externalServiceClient.validarYObtenerPizza(dto.getPizzaId());
+    public PedidoResponseDTO crear(PedidoRequestDTO dto, Long requesterId, String role, String authorization) {
+        Long ownerId = "CLIENTE".equals(role) ? requesterId : dto.getUsuarioId();
+        if (!"CLIENTE".equals(role) && !"ADMIN".equals(role)) throw new AccessDeniedException("Rol no autorizado para crear pedidos");
+        UsuarioRef usuario = externalServiceClient.validarYObtenerUsuario(ownerId, authorization);
+        PizzaRef pizza = externalServiceClient.validarYObtenerPizza(dto.getPizzaId(), authorization);
 
         Pedido pedido = new Pedido();
         pedido.setUsuario(usuario);
@@ -63,13 +69,12 @@ public class PedidoService {
         return toDTO(pedidoRepository.save(pedido));
     }
 
-    @Transactional
-    public PedidoResponseDTO actualizar(Long id, PedidoRequestDTO dto) {
+    public PedidoResponseDTO actualizar(Long id, PedidoRequestDTO dto, String authorization) {
         Pedido pedido = pedidoRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado con id: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido no encontrado"));
 
-        UsuarioRef usuario = externalServiceClient.validarYObtenerUsuario(dto.getUsuarioId());
-        PizzaRef pizza = externalServiceClient.validarYObtenerPizza(dto.getPizzaId());
+        UsuarioRef usuario = externalServiceClient.validarYObtenerUsuario(dto.getUsuarioId(), authorization);
+        PizzaRef pizza = externalServiceClient.validarYObtenerPizza(dto.getPizzaId(), authorization);
 
         pedido.setUsuario(usuario);
         pedido.setPizza(pizza);
@@ -80,10 +85,9 @@ public class PedidoService {
         return toDTO(pedidoRepository.save(pedido));
     }
 
-    @Transactional
     public PedidoResponseDTO cambiarEstado(Long id, String nuevoEstado) {
         Pedido pedido = pedidoRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado con id: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido no encontrado"));
         String estado = normalizarEstado(nuevoEstado);
         Set<String> siguientes = switch (pedido.getEstado()) {
             case "PENDIENTE" -> Set.of("EN_HORNO", "CANCELADO");
@@ -91,15 +95,14 @@ public class PedidoService {
             case "EN_CAMINO" -> Set.of("ENTREGADO");
             default -> Set.of();
         };
-        if (!siguientes.contains(estado)) throw new IllegalArgumentException("Transición de estado no permitida: " + pedido.getEstado() + " → " + estado);
+        if (!siguientes.contains(estado)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Transición de estado no permitida desde " + pedido.getEstado());
         pedido.setEstado(estado);
         return toDTO(pedidoRepository.save(pedido));
     }
 
-    @Transactional
     public void eliminar(Long id) {
         if (!pedidoRepository.existsById(id)) {
-            throw new IllegalArgumentException("Pedido no encontrado con id: " + id);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido no encontrado");
         }
         pedidoRepository.deleteById(id);
     }

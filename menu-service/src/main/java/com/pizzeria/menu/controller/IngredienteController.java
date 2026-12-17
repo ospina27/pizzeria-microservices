@@ -10,11 +10,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import org.springframework.validation.annotation.Validated;
+import jakarta.validation.constraints.Positive;
 
 // API REST CRUD de ingredientes.
 @RestController
 @RequestMapping("/api/ingredientes")
 @RequiredArgsConstructor
+@Validated
 public class IngredienteController {
 
     private final IngredienteService ingredienteService;
@@ -25,12 +28,12 @@ public class IngredienteController {
     }
 
     @GetMapping("/pizza/{pizzaId}")
-    public ResponseEntity<List<IngredienteResponseDTO>> listarPorPizza(@PathVariable Long pizzaId) {
+    public ResponseEntity<List<IngredienteResponseDTO>> listarPorPizza(@PathVariable @Positive Long pizzaId) {
         return ResponseEntity.ok(ingredienteService.listarPorPizza(pizzaId));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<IngredienteResponseDTO> obtenerPorId(@PathVariable Long id) {
+    public ResponseEntity<IngredienteResponseDTO> obtenerPorId(@PathVariable @Positive Long id) {
         return ResponseEntity.ok(ingredienteService.obtenerPorId(id));
     }
 
@@ -40,13 +43,13 @@ public class IngredienteController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<IngredienteResponseDTO> actualizar(@PathVariable Long id,
+    public ResponseEntity<IngredienteResponseDTO> actualizar(@PathVariable @Positive Long id,
                                                              @Valid @RequestBody IngredienteRequestDTO dto) {
         return ResponseEntity.ok(ingredienteService.actualizar(id, dto));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable @Positive Long id) {
         ingredienteService.eliminar(id);
         return ResponseEntity.noContent().build();
     }

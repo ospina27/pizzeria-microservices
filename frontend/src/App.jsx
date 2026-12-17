@@ -24,9 +24,26 @@ const TAB_TITLES = {
 // Carga sesión guardada si existe en el navegador.
 function loadStoredUser() {
   try {
+    const token = localStorage.getItem('pizzeria_token');
+    if (!token) {
+      localStorage.removeItem('pizzeria_user');
+      return null;
+    }
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (!payload.exp || payload.exp * 1000 <= Date.now()) {
+      localStorage.removeItem('pizzeria_token');
+      localStorage.removeItem('pizzeria_user');
+      return null;
+    }
     const raw = localStorage.getItem('pizzeria_user');
-    return raw ? JSON.parse(raw) : null;
+    const user = raw ? JSON.parse(raw) : null;
+    if (user && ['ADMIN', 'CLIENTE'].includes(user.rol)) return user;
+    localStorage.removeItem('pizzeria_token');
+    localStorage.removeItem('pizzeria_user');
+    return null;
   } catch {
+    localStorage.removeItem('pizzeria_token');
+    localStorage.removeItem('pizzeria_user');
     return null;
   }
 }
@@ -54,6 +71,8 @@ export default function App() {
 
   // Estado del modal de acceso y registro.
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [authMode, setAuthMode] = useState('login');
   const [loginForm, setLoginForm] = useState({
     email: '',
@@ -135,7 +154,7 @@ export default function App() {
   const loadData = async (user = currentUser, showLoader = false) => {
     if (showLoader) setLoading(true);
     try {
-      const pData = await api.getPizzas();
+      const pData = user?.rol === 'ADMIN' ? await api.getPizzasAdmin() : await api.getPizzas();
       setPizzas(pData);
 
       const firstAvailable = pData.find((p) => p.disponible) || pData[0];
@@ -244,6 +263,8 @@ export default function App() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (authSubmitting) return;
+    setAuthSubmitting(true);
     try {
       const res = await api.login(loginForm);
       applySession(res.usuario);
@@ -251,13 +272,17 @@ export default function App() {
       notify('success', `Bienvenido, ${res.usuario.nombre} (${res.usuario.rol})`);
     } catch (err) {
       notify('error', err.message);
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
   const handleRegisterCliente = async (e) => {
     e.preventDefault();
+    if (authSubmitting) return;
+    setAuthSubmitting(true);
     try {
-      await api.createUsuario({ ...registerForm, rol: 'CLIENTE' });
+      await api.registerUsuario({ ...registerForm, rol: 'CLIENTE' });
       const session = await api.login({ email: registerForm.email, password: registerForm.password });
       applySession(session.usuario);
       setShowAuthModal(false);
@@ -265,6 +290,8 @@ export default function App() {
       notify('success', `Cuenta creada. ¡Bienvenido, ${session.usuario.nombre}!`);
     } catch (err) {
       notify('error', err.message);
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
@@ -435,10 +462,12 @@ export default function App() {
   // Acciones de Pedidos (CLIENTE solo crea y consulta los suyos; ADMIN gestiona todos).
   const handleCreatePedido = async (e) => {
     e.preventDefault();
+    if (orderSubmitting) return;
     if (!currentUser) {
       setShowAuthModal(true);
       return;
     }
+    setOrderSubmitting(true);
     try {
       await api.createPedido({
         usuarioId: isAdmin ? Number(pedidoForm.usuarioId) : currentUser.id,
@@ -452,6 +481,8 @@ export default function App() {
       loadData();
     } catch (err) {
       notify('error', err.message);
+    } finally {
+      setOrderSubmitting(false);
     }
   };
 
@@ -862,8 +893,8 @@ export default function App() {
                     <span>Total estimado:</span>
                     <span>{FORMAT_COP.format(estimatedTotal)}</span>
                   </div>
-                  <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-                    Confirmar Pedido
+                  <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={orderSubmitting}>
+                    {orderSubmitting ? 'Enviando pedido...' : 'Confirmar Pedido'}
                   </button>
                 </form>
               </div>
@@ -1248,6 +1279,7 @@ export default function App() {
                   <input
                     required
                     type="email"
+                    maxLength={120}
                     value={loginForm.email}
                     onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
                   />
@@ -1257,13 +1289,14 @@ export default function App() {
                   <input
                     required
                     type="password"
+                    maxLength={72}
                     value={loginForm.password}
                     onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
                   />
                 </div>
                 <div className="btn-row">
-                  <button type="submit" className="btn btn-primary">
-                    Ingresar
+                  <button type="submit" className="btn btn-primary" disabled={authSubmitting}>
+                    {authSubmitting ? 'Ingresando...' : 'Ingresar'}
                   </button>
                   <button
                     type="button"
@@ -1280,6 +1313,7 @@ export default function App() {
                   <label>Nombre completo</label>
                   <input
                     required
+                    maxLength={100}
                     value={registerForm.nombre}
                     onChange={(e) => setRegisterForm({ ...registerForm, nombre: e.target.value })}
                   />
@@ -1289,6 +1323,7 @@ export default function App() {
                   <input
                     required
                     type="email"
+                    maxLength={120}
                     value={registerForm.email}
                     onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
                   />
@@ -1297,6 +1332,9 @@ export default function App() {
                   <label>Teléfono</label>
                   <input
                     required
+                    minLength={7}
+                    maxLength={25}
+                    pattern="[+0-9() .-]{7,25}"
                     value={registerForm.telefono}
                     onChange={(e) => setRegisterForm({ ...registerForm, telefono: e.target.value })}
                   />
@@ -1305,6 +1343,7 @@ export default function App() {
                   <label>Dirección de entrega</label>
                   <input
                     required
+                    maxLength={200}
                     value={registerForm.direccion}
                     onChange={(e) =>
                       setRegisterForm({ ...registerForm, direccion: e.target.value })
@@ -1316,13 +1355,15 @@ export default function App() {
                   <input
                     required
                     type="password"
+                    minLength={8}
+                    maxLength={72}
                     value={registerForm.password}
                     onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
                   />
                 </div>
                 <div className="btn-row">
-                  <button type="submit" className="btn btn-primary">
-                    Crear cuenta
+                  <button type="submit" className="btn btn-primary" disabled={authSubmitting}>
+                    {authSubmitting ? 'Creando cuenta...' : 'Crear cuenta'}
                   </button>
                   <button
                     type="button"

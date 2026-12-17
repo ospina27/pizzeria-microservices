@@ -25,24 +25,24 @@ public class UsuarioController {
     private final JwtService jwtService;
 
     @GetMapping("/usuarios")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<UsuarioResponseDTO>> listar() {
         return ResponseEntity.ok(usuarioService.listarTodos());
     }
 
     @GetMapping("/usuarios/{id}")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or @usuarioService.esPropietario(#id, authentication.name)")
     public ResponseEntity<UsuarioResponseDTO> obtenerPorId(@PathVariable Long id) {
         return ResponseEntity.ok(usuarioService.obtenerPorId(id));
     }
 
     @PostMapping("/usuarios")
-    public ResponseEntity<UsuarioResponseDTO> crear(@Valid @RequestBody UsuarioRequestDTO dto) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(usuarioService.crear(dto));
+    public ResponseEntity<UsuarioResponseDTO> crear(@Valid @RequestBody UsuarioRequestDTO dto,
+                                                    Authentication authentication) {
+        boolean administrador = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        return ResponseEntity.status(HttpStatus.CREATED).body(usuarioService.crear(dto, administrador));
     }
 
     @PutMapping("/usuarios/{id}")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or @usuarioService.esPropietario(#id, authentication.name)")
     public ResponseEntity<UsuarioResponseDTO> actualizar(@PathVariable Long id,
                                                          @Valid @RequestBody UsuarioRequestDTO dto,
                                                          Authentication authentication) {
@@ -51,7 +51,6 @@ public class UsuarioController {
     }
 
     @DeleteMapping("/usuarios/{id}")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         usuarioService.eliminar(id);
         return ResponseEntity.noContent().build();

@@ -50,7 +50,7 @@ El sistema combina tres patrones clave de arquitectura de microservicios:
 
 1. **API Gateway (`api-gateway` — Spring Cloud Gateway):** Actúa como punto de entrada único (`http://localhost:8080`). Centraliza el enrutamiento dinámico hacia los microservicios registrados (`/api/usuarios/**`, `/api/auth/**`, `/api/pizzas/**`, `/api/ingredientes/**`, `/api/pedidos/**`) y la configuración global de CORS.
 2. **Service Registry / Discovery (`discovery-service` — Netflix Eureka):** Permite que cada microservicio se registre automáticamente al iniciar y que el Gateway y `order-service` descubran instancias mediante nombres lógicos (`lb://user-service`, `lb://menu-service`, `lb://order-service`) sin acoplar direcciones IP fijas.
-3. **Circuit Breaker (`order-service` — Resilience4j):** Protege las llamadas HTTP que realiza `order-service` hacia `user-service` y `menu-service` al momento de crear o actualizar un pedido. Si alguno de estos servicios presenta fallos o latencia, el disyuntor se abre automáticamente y ejecuta métodos *fallback* controlados para preservar la estabilidad del sistema.
+3. **Circuit Breaker (`order-service` — Resilience4j):** Protege las llamadas HTTP de `order-service` a `user-service` y `menu-service` al crear o actualizar pedidos. Ante interrupciones de red, los *fallbacks* usan referencias locales existentes como caché de último recurso; los errores de negocio (`4xx`) se propagan y no activan el circuito. Si no existe una referencia local válida, la operación responde `503`.
 4. **Patrón en capas DTO + Service + Repository:** Aplicado en los tres microservicios de negocio para separar el modelo de persistencia JPA de los contratos JSON expuestos en la API REST.
 
 ---
@@ -65,9 +65,9 @@ flowchart LR
     FE -->|/api/*| GW["API Gateway (:8080)"]
     GW -.->|Consulta rutas| EU["Eureka Discovery (:8761)"]
 
-    GW -->|lb://user-service| US["user-service (:8081)"]
-    GW -->|lb://menu-service| MS["menu-service (:8082)"]
-    GW -->|lb://order-service| OS["order-service (:8083)"]
+    GW -->|lb://user-service| US["user-service (:8081, red interna)"]
+    GW -->|lb://menu-service| MS["menu-service (:8082, red interna)"]
+    GW -->|lb://order-service| OS["order-service (:8083, red interna)"]
 
     OS -.->|RestTemplate + Resilience4j Circuit Breaker| US
     OS -.->|RestTemplate + Resilience4j Circuit Breaker| MS
@@ -142,7 +142,22 @@ erDiagram
 - Implementación de resiliencia en sistemas distribuidos mediante **Resilience4j Circuit Breaker** y monitoreo con **Spring Boot Actuator**.
 - Uso de builds multi-etapa en Docker (`maven` → `jre-alpine` y `node` → `nginx-alpine`) para obtener imágenes livianas y reproducibles en cualquier equipo.
 
-### Recomendaciones
-- Para un entorno de producción, incorporar autenticación basada en tokens firmados **JWT** con contraseñas encriptadas mediante `BCryptPasswordEncoder` en `user-service`.
+### Seguridad implementada
+
+- `user-service` almacena contraseñas con BCrypt. Al iniciar, convierte contraseñas legadas en texto plano a hashes BCrypt de forma idempotente, conservando las filas de usuarios.
+- El login emite JWT firmado con HMAC usando `JWT_SECRET`, configurada por entorno y con al menos 32 bytes.
+- `api-gateway` valida firma y expiración y aplica autorización por rol. Descarta cabeceras de identidad recibidas del cliente y establece `X-User-Id` y `X-User-Role` desde claims verificados.
+- `menu-service` y `order-service` confían en las cabeceras internas del Gateway. Sus puertos no se publican al host.
+- El registro público asigna siempre rol `CLIENTE`; la creación administrativa requiere token con rol `ADMIN`.
+- CORS restringe el origen a `FRONTEND_ORIGIN`; Actuator del Gateway publica solo `health` e `info`.
+- El catálogo público lista únicamente pizzas disponibles. El borrado de una pizza es lógico (`disponible=false`) para preservar las referencias históricas de pedidos; el listado administrativo permite volver a activarla.
+
+### Pruebas y verificación
+
+En la verificación local se construyeron las seis imágenes y se ejecutaron las pruebas Maven y del frontend. Las suites disponibles suman 25 pruebas aprobadas: Gateway (6), User Service (6), Menu Service (3), Order Service (7) y cliente API frontend (3). Los smoke tests HTTP comprobaron login `200`, solicitud protegida sin token `401`, cliente en ruta administrativa `403`, acceso permitido `200`; el frontend respondió `200` y los puertos internos no aceptaron conexiones desde el host. Aún faltan pruebas de repositorio/DB, UI en navegador y recuperación del Circuit Breaker.
+
+### Mejoras futuras
+- Añadir pruebas de integración con **Testcontainers** para validar repositorios y persistencia PostgreSQL.
+- Probar en navegador formularios, expiración de sesión y navegación por rol.
+- Añadir pruebas controladas de apertura, estado semiabierto y recuperación del Circuit Breaker.
 - Evolucionar hacia una base de datos independiente por microservicio combinada con mensajería asíncrona (**RabbitMQ** o **Apache Kafka**) para sincronización de eventos de pedidos e inventario.
-- Añadir pruebas automatizadas de integración con **Testcontainers** en un pipeline de CI/CD en GitHub Actions.

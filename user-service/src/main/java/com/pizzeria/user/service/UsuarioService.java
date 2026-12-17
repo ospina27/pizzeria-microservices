@@ -40,6 +40,11 @@ public class UsuarioService {
     // Registra un usuario nuevo validando que el correo sea único.
     @Transactional
     public UsuarioResponseDTO crear(UsuarioRequestDTO dto) {
+        return crear(dto, false);
+    }
+
+    @Transactional
+    public UsuarioResponseDTO crear(UsuarioRequestDTO dto, boolean administrador) {
         dto.setEmail(dto.getEmail().trim().toLowerCase());
         if (usuarioRepository.existsByEmailIgnoreCase(dto.getEmail())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un usuario registrado con ese email");
@@ -53,8 +58,13 @@ public class UsuarioService {
         usuario.setTelefono(dto.getTelefono());
         usuario.setDireccion(dto.getDireccion());
         usuario.setPassword(passwordEncoder.encode(dto.getPassword()));
-        usuario.setRol("CLIENTE");
-        usuario.setActivo(true);
+        String rol = administrador && dto.getRol() != null && !dto.getRol().isBlank()
+                ? dto.getRol().trim().toUpperCase() : "CLIENTE";
+        if (!rol.equals("ADMIN") && !rol.equals("CLIENTE")) {
+            throw new IllegalArgumentException("Rol inválido");
+        }
+        usuario.setRol(rol);
+        usuario.setActivo(administrador && dto.getActivo() != null ? dto.getActivo() : true);
         usuario.setFechaRegistro(LocalDateTime.now());
         return toDTO(usuarioRepository.save(usuario));
     }

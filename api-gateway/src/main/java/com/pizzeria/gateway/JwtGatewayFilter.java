@@ -25,9 +25,13 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
     @Override public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         var request = exchange.getRequest();
         String path = request.getURI().getPath();
-        boolean publicRead = request.getMethod() == HttpMethod.GET && (path.startsWith("/api/pizzas") || path.startsWith("/api/ingredientes"));
-        if (path.equals("/api/auth/login") || (path.equals("/api/usuarios") && request.getMethod() == HttpMethod.POST) || publicRead || HttpMethod.OPTIONS.equals(request.getMethod()))
-            return chain.filter(exchange);
+        boolean publicRead = request.getMethod() == HttpMethod.GET
+                && (path.equals("/api/pizzas") || path.matches("/api/pizzas/\\d+")
+                || path.startsWith("/api/ingredientes"));
+        boolean publicRegistration = path.equals("/api/usuarios") && request.getMethod() == HttpMethod.POST
+                && request.getHeaders().getFirst("Authorization") == null;
+        if (path.equals("/api/auth/login") || publicRegistration || publicRead || HttpMethod.OPTIONS.equals(request.getMethod()))
+            return forwardWithoutIdentity(exchange, chain);
 
         String auth = request.getHeaders().getFirst("Authorization");
         if (auth == null || !auth.startsWith("Bearer ")) return reject(exchange, HttpStatus.UNAUTHORIZED);
@@ -40,7 +44,7 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
                 String requestedOwner = path.substring(path.lastIndexOf('/') + 1);
                 if (!userId.equals(requestedOwner)) return reject(exchange, HttpStatus.FORBIDDEN);
             }
-            boolean userAdminPath = path.equals("/api/usuarios") && HttpMethod.GET.equals(request.getMethod())
+            boolean userAdminPath = path.equals("/api/usuarios") && (HttpMethod.GET.equals(request.getMethod()) || HttpMethod.POST.equals(request.getMethod()))
                     || path.matches("/api/usuarios/[^/]+") && HttpMethod.DELETE.equals(request.getMethod());
             boolean userOwnedPath = path.matches("/api/usuarios/[^/]+")
                     && (HttpMethod.GET.equals(request.getMethod()) || HttpMethod.PUT.equals(request.getMethod()));
@@ -49,6 +53,8 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
                 if (!userId.equals(target)) return reject(exchange, HttpStatus.FORBIDDEN);
             }
             boolean adminPath = userAdminPath || path.startsWith("/api/ingredientes")
+                    || path.equals("/api/pizzas/admin")
+                    || path.equals("/api/pizzas") && HttpMethod.POST.equals(request.getMethod())
                     || path.matches("/api/pizzas/[^/]+") && !HttpMethod.GET.equals(request.getMethod())
                     || path.equals("/api/pedidos") && HttpMethod.GET.equals(request.getMethod())
                     || path.matches("/api/pedidos/[^/]+(/estado)?") && !path.matches("/api/pedidos/usuario/[^/]+")
@@ -65,5 +71,14 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
         exchange.getResponse().setStatusCode(status);
         return exchange.getResponse().setComplete();
     }
+
+    private Mono<Void> forwardWithoutIdentity(ServerWebExchange exchange, GatewayFilterChain chain) {
+        var sanitizedRequest = exchange.getRequest().mutate().headers(headers -> {
+            headers.remove("X-User-Id");
+            headers.remove("X-User-Role");
+        }).build();
+        return chain.filter(exchange.mutate().request(sanitizedRequest).build());
+    }
+
     @Override public int getOrder() { return -100; }
 }

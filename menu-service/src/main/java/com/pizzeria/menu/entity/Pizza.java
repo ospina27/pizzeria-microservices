@@ -41,6 +41,15 @@ public class Pizza {
     @Column(name = "imagen_url", length = 300)
     private String imagenUrl;
 
-    @OneToMany(mappedBy = "pizza", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "pizza", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<Ingrediente> ingredientes = new ArrayList<>();
+
+    public void addIngrediente(Ingrediente ingrediente) {
+        if (!ingredientes.contains(ingrediente)) ingredientes.add(ingrediente);
+        ingrediente.setPizza(this);
+    }
+
+    public void removeIngrediente(Ingrediente ingrediente) {
+        if (ingredientes.remove(ingrediente)) ingrediente.setPizza(null);
+    }
 }

@@ -29,6 +29,9 @@ resilience4j:
     configs:
       default:
         registerHealthIndicator: true
+        ignoreExceptions:
+          - org.springframework.web.client.HttpClientErrorException
+          - org.springframework.web.server.ResponseStatusException
         slidingWindowSize: 5
         minimumNumberOfCalls: 3
         failureRateThreshold: 50

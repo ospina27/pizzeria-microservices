@@ -58,10 +58,20 @@
 | `frontend` | `3000` | Interfaz web en React servida con Nginx |
 | `api-gateway` | `8080` | Punto único de entrada para las rutas `/api/**` |
 | `discovery-service` | `8761` | Servidor Eureka para registro y descubrimiento de servicios |
-| `user-service` | `8081` | Gestión de usuarios (`usuarios`) y autenticación (`/api/auth/login`) |
-| `menu-service` | `8082` | Catálogo de pizzas (`pizzas`) e ingredientes (`ingredientes`) |
-| `order-service` | `8083` | Gestión de pedidos (`pedidos`) con Circuit Breaker |
+| `user-service` | `8081` (red interna) | Gestión de usuarios (`usuarios`) y autenticación (`/api/auth/login`) |
+| `menu-service` | `8082` (red interna) | Catálogo de pizzas (`pizzas`) e ingredientes (`ingredientes`) |
+| `order-service` | `8083` (red interna) | Gestión de pedidos (`pedidos`) con Circuit Breaker |
 | `postgres` | `5432` | Base de datos relacional inicializada con `database/init.sql` |
+
+## Seguridad y autenticación
+
+- `user-service` guarda las contraseñas con BCrypt y valida el login antes de emitir JWT.
+- El registro sin token solo crea cuentas `CLIENTE`. La creación y modificación de cuentas administrativas requiere token `ADMIN`.
+- `api-gateway` valida la firma y expiración JWT con `JWT_SECRET` (al menos 32 bytes); el mismo secreto se inyecta a `user-service`.
+- El Gateway elimina `X-User-Id` y `X-User-Role` recibidas en solicitudes públicas. Para rutas autenticadas, establece esos encabezados únicamente desde claims ya verificados.
+- `menu-service` y `order-service` confían en esas cabeceras porque sus puertos no se publican al host y solo son alcanzables dentro de la red Docker.
+- CORS se limita a `FRONTEND_ORIGIN` (por defecto `http://localhost:3000`); el frontend usa `Authorization: Bearer ...` y no cookies cross-origin.
+- El Gateway expone únicamente Actuator `health` e `info`.
 
 ## Cómo y para qué usamos Eureka
 
@@ -79,10 +89,12 @@ En una arquitectura de microservicios, las direcciones IP y contenedores pueden 
 `order-service` protege sus llamadas hacia `user-service` y `menu-service` con dos circuitos independientes (`userService` y `menuService`) definidos en `order-service/src/main/resources/application.yml` y aplicados en `ExternalServiceClient.java`.
 
 - **`CLOSED` (normal):** Las peticiones pasan al servicio remoto. Si en una ventana de `5` llamadas (mínimo `3`) el `50%` o más falla, el circuito se abre.
-- **`OPEN` (abierto):** Bloquea las llamadas HTTP durante `10s` para evitar saturación y ejecuta el método `fallback` (respaldo local en PostgreSQL para no perder el pedido).
+- **`OPEN` (abierto):** Bloquea las llamadas HTTP durante `10s` para evitar saturación y usa los métodos `fallback` con referencias locales como caché de último recurso. No se crea un pedido si no existe información local válida.
 - **`HALF_OPEN` (semiabierto):** Pasados los `10s`, al llegar una nueva petición (`POST /api/pedidos`), permite `2` llamadas de prueba hacia el servicio real.
   - Si las `2` llamadas de prueba responden bien (con el servicio encendido y registrado en Eureka), el circuito regresa automáticamente a **`CLOSED`**.
   - Si fallan, vuelve a **`OPEN`** por otros `10s`.
+
+Los errores de negocio `4xx` se propagan al cliente y se excluyen del conteo del Circuit Breaker.
 
 El estado actual puede consultarse en `http://localhost:8083/actuator/circuitbreakers`.
 
@@ -91,7 +103,7 @@ El estado actual puede consultarse en `http://localhost:8083/actuator/circuitbre
 | Recurso | Endpoints |
 | --- | --- |
 | **Usuarios y acceso** | `GET/POST /api/usuarios`, `PUT/DELETE /api/usuarios/{id}`, `POST /api/auth/login` |
-| **Pizzas** | `GET/POST /api/pizzas`, `PUT/DELETE /api/pizzas/{id}` |
+| **Pizzas** | `GET /api/pizzas` (solo disponibles), `GET /api/pizzas/admin` (ADMIN), `POST /api/pizzas`, `PUT/DELETE /api/pizzas/{id}` |
 | **Ingredientes** | `GET/POST /api/ingredientes`, `GET /api/ingredientes/pizza/{pizzaId}`, `PUT/DELETE /api/ingredientes/{id}` |
 | **Pedidos** | `GET/POST /api/pedidos`, `GET /api/pedidos/usuario/{usuarioId}`, `PATCH /api/pedidos/{id}/estado`, `DELETE /api/pedidos/{id}` |
 
@@ -116,7 +128,11 @@ pizzeria-microservices/
 
 ## Cómo ejecutar
 
-1. Copiar `.env.example` como `.env` en la raíz y reemplazar `POSTGRES_PASSWORD` y `JWT_SECRET` por valores locales fuertes. `JWT_SECRET` debe tener al menos 32 bytes. No subir `.env` al repositorio.
+1. Copiar `.env.example` como `.env` en la raíz y reemplazar `POSTGRES_PASSWORD` y `JWT_SECRET` por valores locales fuertes. En PowerShell:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   `JWT_SECRET` debe tener al menos 32 bytes. No subir `.env` al repositorio.
 2. Con **Docker Desktop** abierto, levantar todo el sistema:
    ```bash
    docker compose up -d --build
@@ -134,6 +150,16 @@ Las semillas de desarrollo crean `admin@bellanapoli.com` (`admin123`) y clientes
 ### Puertos publicados
 
 Solo se publican PostgreSQL (`5432`), Eureka (`8761`), Gateway (`8080`) y frontend (`3000`). `user-service`, `menu-service` y `order-service` solo son accesibles dentro de la red Docker; las solicitudes externas pasan por Gateway.
+
+### Compilación y pruebas
+
+Los Dockerfiles ejecutan las comprobaciones durante la construcción:
+
+- Servicios Java: `mvn -B clean verify` (compila y ejecuta las pruebas JUnit disponibles).
+- Frontend: `npm ci`, `npm test` y `npm run build`.
+- Stack local: `docker compose build` y después `docker compose ps --all`.
+
+El volumen `postgres_data` conserva la base existente. No uses `docker compose down -v` si quieres preservar los datos.
 
 > **Requisitos:** Docker Desktop con Docker Compose habilitado.
 
