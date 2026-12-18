@@ -1,6 +1,10 @@
 server:
   port: 8080
 
+security:
+  jwt:
+    secret: ${JWT_SECRET}
+
 spring:
   application:
     name: api-gateway
@@ -11,7 +15,7 @@ spring:
           globalcors:
             cors-configurations:
               '[/**]':
-                allowedOriginPatterns: "*"
+                allowedOrigins: ["${FRONTEND_ORIGIN:http://localhost:3000}"]
                 allowedMethods:
                   - GET
                   - POST
@@ -19,8 +23,8 @@ spring:
                   - PATCH
                   - DELETE
                   - OPTIONS
-                allowedHeaders: "*"
-                allowCredentials: true
+                allowedHeaders: ["Authorization", "Content-Type"]
+                allowCredentials: false
           routes:
             - id: user-service
               uri: lb://user-service
@@ -46,4 +50,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,gateway
+        include: health,info

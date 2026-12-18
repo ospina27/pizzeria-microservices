@@ -7,6 +7,9 @@ import com.pizzeria.user.entity.Usuario;
 import com.pizzeria.user.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -18,6 +21,11 @@ import java.util.List;
 public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    public boolean esPropietario(Long id, String email) {
+        return usuarioRepository.findById(id).map(u -> u.getEmail().equalsIgnoreCase(email)).orElse(false);
+    }
 
     public List<UsuarioResponseDTO> listarTodos() {
         return usuarioRepository.findAll().stream().map(this::toDTO).toList();
@@ -25,15 +33,21 @@ public class UsuarioService {
 
     public UsuarioResponseDTO obtenerPorId(Long id) {
         Usuario usuario = usuarioRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado con id: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
         return toDTO(usuario);
     }
 
     // Registra un usuario nuevo validando que el correo sea único.
     @Transactional
     public UsuarioResponseDTO crear(UsuarioRequestDTO dto) {
-        if (usuarioRepository.existsByEmail(dto.getEmail())) {
-            throw new IllegalArgumentException("Ya existe un usuario registrado con el email: " + dto.getEmail());
+        return crear(dto, false);
+    }
+
+    @Transactional
+    public UsuarioResponseDTO crear(UsuarioRequestDTO dto, boolean administrador) {
+        dto.setEmail(dto.getEmail().trim().toLowerCase());
+        if (usuarioRepository.existsByEmailIgnoreCase(dto.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un usuario registrado con ese email");
         }
         if (dto.getPassword() == null || dto.getPassword().isBlank()) {
             throw new IllegalArgumentException("La contraseña es obligatoria");
@@ -43,20 +57,31 @@ public class UsuarioService {
         usuario.setEmail(dto.getEmail());
         usuario.setTelefono(dto.getTelefono());
         usuario.setDireccion(dto.getDireccion());
-        usuario.setPassword(dto.getPassword());
-        usuario.setRol(dto.getRol() != null && !dto.getRol().isBlank() ? dto.getRol().toUpperCase() : "CLIENTE");
-        usuario.setActivo(dto.getActivo() != null ? dto.getActivo() : true);
+        usuario.setPassword(passwordEncoder.encode(dto.getPassword()));
+        String rol = administrador && dto.getRol() != null && !dto.getRol().isBlank()
+                ? dto.getRol().trim().toUpperCase() : "CLIENTE";
+        if (!rol.equals("ADMIN") && !rol.equals("CLIENTE")) {
+            throw new IllegalArgumentException("Rol inválido");
+        }
+        usuario.setRol(rol);
+        usuario.setActivo(administrador && dto.getActivo() != null ? dto.getActivo() : true);
         usuario.setFechaRegistro(LocalDateTime.now());
         return toDTO(usuarioRepository.save(usuario));
     }
 
     @Transactional
     public UsuarioResponseDTO actualizar(Long id, UsuarioRequestDTO dto) {
-        Usuario usuario = usuarioRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado con id: " + id));
+        return actualizar(id, dto, false);
+    }
 
-        if (!usuario.getEmail().equalsIgnoreCase(dto.getEmail()) && usuarioRepository.existsByEmail(dto.getEmail())) {
-            throw new IllegalArgumentException("El email ya está en uso por otro usuario");
+    @Transactional
+    public UsuarioResponseDTO actualizar(Long id, UsuarioRequestDTO dto, boolean administrador) {
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+
+        dto.setEmail(dto.getEmail().trim().toLowerCase());
+        if (!usuario.getEmail().equalsIgnoreCase(dto.getEmail()) && usuarioRepository.existsByEmailIgnoreCase(dto.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El email ya está en uso por otro usuario");
         }
 
         usuario.setNombre(dto.getNombre());
@@ -64,13 +89,15 @@ public class UsuarioService {
         usuario.setTelefono(dto.getTelefono());
         usuario.setDireccion(dto.getDireccion());
         if (dto.getPassword() != null && !dto.getPassword().isBlank()) {
-            usuario.setPassword(dto.getPassword());
+            usuario.setPassword(passwordEncoder.encode(dto.getPassword()));
         }
-        if (dto.getRol() != null && !dto.getRol().isBlank()) {
-            usuario.setRol(dto.getRol().toUpperCase());
-        }
-        if (dto.getActivo() != null) {
-            usuario.setActivo(dto.getActivo());
+        if (administrador) {
+            if (dto.getRol() != null && !dto.getRol().isBlank()) {
+                String rol = dto.getRol().trim().toUpperCase();
+                if (!rol.equals("ADMIN") && !rol.equals("CLIENTE")) throw new IllegalArgumentException("Rol inválido");
+                usuario.setRol(rol);
+            }
+            if (dto.getActivo() != null) usuario.setActivo(dto.getActivo());
         }
         return toDTO(usuarioRepository.save(usuario));
     }
@@ -78,16 +105,16 @@ public class UsuarioService {
     @Transactional
     public void eliminar(Long id) {
         if (!usuarioRepository.existsById(id)) {
-            throw new IllegalArgumentException("Usuario no encontrado con id: " + id);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
         }
         usuarioRepository.deleteById(id);
     }
 
     // Valida credenciales y estado activo para inicio de sesión.
     public UsuarioResponseDTO login(LoginRequestDTO request) {
-        Usuario usuario = usuarioRepository.findByEmail(request.getEmail())
+        Usuario usuario = usuarioRepository.findByEmailIgnoreCase(request.getEmail().trim())
                 .orElseThrow(() -> new IllegalArgumentException("Credenciales inválidas"));
-        if (!usuario.getPassword().equals(request.getPassword())) {
+        if (!passwordEncoder.matches(request.getPassword(), usuario.getPassword())) {
             throw new IllegalArgumentException("Credenciales inválidas");
         }
         if (Boolean.FALSE.equals(usuario.getActivo())) {

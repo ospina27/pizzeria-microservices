@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 // Lógica de negocio para el catálogo de pizzas.
 @Service
@@ -21,23 +23,31 @@ public class PizzaService {
 
     @Transactional(readOnly = true)
     public List<PizzaResponseDTO> listarTodas() {
-        return pizzaRepository.findAll().stream().map(this::toDTO).toList();
+        return pizzaRepository.findAllWithIngredientes().stream().map(this::toDTO).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PizzaResponseDTO> listarDisponibles() {
+        return pizzaRepository.findAvailableWithIngredients().stream().map(this::toDTO).toList();
     }
 
     @Transactional(readOnly = true)
     public PizzaResponseDTO obtenerPorId(Long id) {
         Pizza pizza = pizzaRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Pizza no encontrada con id: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pizza no encontrada"));
+        if (Boolean.FALSE.equals(pizza.getDisponible())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pizza no encontrada");
+        }
         return toDTO(pizza);
     }
 
     @Transactional
     public PizzaResponseDTO crear(PizzaRequestDTO dto) {
         if (pizzaRepository.existsByNombreIgnoreCase(dto.getNombre())) {
-            throw new IllegalArgumentException("Ya existe una pizza con el nombre: " + dto.getNombre());
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una pizza con ese nombre");
         }
         Pizza pizza = new Pizza();
-        pizza.setNombre(dto.getNombre());
+        pizza.setNombre(dto.getNombre().trim());
         pizza.setDescripcion(dto.getDescripcion());
         pizza.setTamano(dto.getTamano().toUpperCase());
         pizza.setPrecio(dto.getPrecio());
@@ -49,14 +59,14 @@ public class PizzaService {
     @Transactional
     public PizzaResponseDTO actualizar(Long id, PizzaRequestDTO dto) {
         Pizza pizza = pizzaRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Pizza no encontrada con id: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pizza no encontrada"));
 
         if (!pizza.getNombre().equalsIgnoreCase(dto.getNombre()) &&
                 pizzaRepository.existsByNombreIgnoreCase(dto.getNombre())) {
-            throw new IllegalArgumentException("Ya existe otra pizza con el nombre: " + dto.getNombre());
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe otra pizza con ese nombre");
         }
 
-        pizza.setNombre(dto.getNombre());
+        pizza.setNombre(dto.getNombre().trim());
         pizza.setDescripcion(dto.getDescripcion());
         pizza.setTamano(dto.getTamano().toUpperCase());
         pizza.setPrecio(dto.getPrecio());
@@ -69,10 +79,10 @@ public class PizzaService {
 
     @Transactional
     public void eliminar(Long id) {
-        if (!pizzaRepository.existsById(id)) {
-            throw new IllegalArgumentException("Pizza no encontrada con id: " + id);
-        }
-        pizzaRepository.deleteById(id);
+        Pizza pizza = pizzaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pizza no encontrada"));
+        pizza.setDisponible(false);
+        pizzaRepository.save(pizza);
     }
 
     private PizzaResponseDTO toDTO(Pizza p) {

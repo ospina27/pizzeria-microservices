@@ -3,6 +3,7 @@ package com.pizzeria.menu.dto;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -18,11 +19,13 @@ import java.math.BigDecimal;
 public class IngredienteRequestDTO {
 
     @NotBlank(message = "El nombre del ingrediente es obligatorio")
+    @Size(max = 80)
     private String nombre;
 
     private Boolean esExtra;
 
     @DecimalMin(value = "0.00", message = "El costo adicional no puede ser negativo")
+    @jakarta.validation.constraints.Digits(integer = 8, fraction = 2)
     private BigDecimal costoAdicional;
 
     private Boolean disponible;
